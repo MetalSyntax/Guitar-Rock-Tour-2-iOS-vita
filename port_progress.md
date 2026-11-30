@@ -49,3 +49,18 @@
 
 ### Pendiente
 - Compilar (`cmake --build build -j4`), reinstalar VPK y validar fluidez en consola.
+
+## 2026-11-30 — Corrección de `GPUCRASH` (SGX543)
+
+### Diagnóstico (`guitarrocktour2_006.log` y `guitarrocktour2-psp2core-1796057816-GPUCRASH.psp2dmp`)
+- Idéntico fallo de hardware SGX543 (`appmgr_aborthandler.c(793) render gpu crash`, registros `0x412c=0x20000000`, `0x4130=0x00004000`, `0x4150=0x50505050`) que en GRT1 al saturarse la cola GPU (`swap 4.1–4.2 ms`) con `vglUseTripleBuffering(GL_TRUE)` tras desactivar `PORT_GL_DIAG` y limitar `wait` a `2 ms` (además de presión de memoria contigua observada en `movie: 0x80024302`).
+
+### Corrección aplicada
+- **`CMakeLists.txt`**: añadido `SINGLE_THREADED_GC=1` a `VITAGL_MAKE_FLAGS_STR` para sincronizar el recolector de basura de `vitaGL` con el hilo principal y eliminar la data race de `gc_thread` sobre `frame_purge_list`/`frame_purge_idx`/`frame_elem_purge_idx` en transiciones de menú/canción.
+- **`vendor/vitaGL/source/utils/gpu_utils.h`**: en `gpu_free_texture()`, restablecido `tex->gxm_tex = texture_slots[0].gxm_tex` tras liberar los datos para evitar punteros colgantes en texturas `TEX_UNUSED`.
+- **`vendor/vitaGL/source/ffp.c`**: en `_glDrawArrays_FixedFunctionIMPL`, `_glMultiDrawArrays_FixedFunctionIMPL`, `_glDrawElements_FixedFunctionIMPL` y `glEnd()`, añadida la guarda `if (tex->status != TEX_VALID) tex = &texture_slots[0];` antes de `sceGxmSetFragmentTexture()`.
+- **`source/gles.c` (`gles_init`, VBOs, guardas)**: mantenido `vglUseTripleBuffering(GL_FALSE)`, añadidas validaciones de VBO, guardas `count <= 0` / `(!idx && !bound_element_buffer)` en `g_glDrawArrays`/`g_glDrawElements`, `w <= 0 || h <= 0` en `g_glTexImage2D`/`g_glCompressedTexImage2D` (necesarias bajo `NO_DEBUG=1`), y corregido el orden de `glActiveTexture(GL_TEXTURE0)` antes de consultar `GL_TEXTURE_2D` en `gles_present()`.
+- **`source/uikit.c` (`ui_runloop_tick`)**: eliminado el límite artificial `wait > 0.002`.
+
+### Pendiente
+- Compilar (`cmake --build build -j4`), reinstalar VPK y probar en consola.

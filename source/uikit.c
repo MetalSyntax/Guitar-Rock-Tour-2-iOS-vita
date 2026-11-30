@@ -1559,8 +1559,6 @@ void ui_runloop_tick(double max_wait) {
     double wait = tick_depth == 1 ? ns_run_timers() : 0; // timers no reentrantes
     if (wait > max_wait)
         wait = max_wait;
-    if (last_present_us && sceKernelGetProcessTimeWide() - last_present_us < 1000000ULL && wait > 0.002)
-        wait = 0.002;
     if (wait > 0.0005)
         sceKernelDelayThread((SceUInt)(wait * 1e6));
     tick_depth--;

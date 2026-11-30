@@ -1166,6 +1166,8 @@ void _glDrawArrays_FixedFunctionIMPL(GLint first, GLsizei count) {
 			vglSetTexMipmapCount(&tex->gxm_tex, tex->use_mips ? tex->mip_count : 0);
 			tex->overridden = GL_FALSE;
 		}
+		if (tex->status != TEX_VALID)
+			tex = &texture_slots[0];
 		sceGxmSetFragmentTexture(gxm_context, i, &tex->gxm_tex);
 	}
 	
@@ -1299,6 +1301,8 @@ void _glMultiDrawArrays_FixedFunctionIMPL(SceGxmPrimitiveType gxm_p, uint16_t *i
 			vglSetTexMipmapCount(&tex->gxm_tex, tex->use_mips ? tex->mip_count : 0);
 			tex->overridden = GL_FALSE;
 		}
+		if (tex->status != TEX_VALID)
+			tex = &texture_slots[0];
 		sceGxmSetFragmentTexture(gxm_context, i, &tex->gxm_tex);
 	}
 	
@@ -1506,6 +1510,8 @@ void _glDrawElements_FixedFunctionIMPL(uint16_t *idx_buf, GLsizei count, uint32_
 			vglSetTexMipmapCount(&tex->gxm_tex, tex->use_mips ? tex->mip_count : 0);
 			tex->overridden = GL_FALSE;
 		}
+		if (tex->status != TEX_VALID)
+			tex = &texture_slots[0];
 		sceGxmSetFragmentTexture(gxm_context, i, &tex->gxm_tex);
 	}
 
@@ -2522,6 +2528,8 @@ void glEnd(void) {
 				vglSetTexMipmapCount(&tex->gxm_tex, tex->use_mips ? tex->mip_count : 0);
 				tex->overridden = GL_FALSE;
 			}
+			if (tex->status != TEX_VALID)
+				tex = &texture_slots[0];
 			sceGxmSetFragmentTexture(gxm_context, i, &tex->gxm_tex);
 		}
 	} else if (texture_units[0].state) { // Texturing usage
@@ -2550,6 +2558,8 @@ void glEnd(void) {
 			vglSetTexMipmapCount(&tex->gxm_tex, tex->use_mips ? tex->mip_count : 0);
 			tex->overridden = GL_FALSE;
 		}
+		if (tex->status != TEX_VALID)
+			tex = &texture_slots[0];
 		sceGxmSetFragmentTexture(gxm_context, 0, &tex->gxm_tex);
 	} else { // No texturing usage
 		ffp_vertex_attrib_state = (1 << FFP_ATTRIB_POSITION) | (1 << FFP_ATTRIB_COLOR);

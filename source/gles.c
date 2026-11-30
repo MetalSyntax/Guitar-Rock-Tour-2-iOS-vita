@@ -90,8 +90,17 @@ static void *vbo_data(GLuint id) {
             return vbo_copy[i].data;
     return NULL;
 }
+static GLuint bound_buffer_for(GLenum target) {
+    if (target == GL_ARRAY_BUFFER)
+        return bound_array_buffer;
+    if (target == GL_ELEMENT_ARRAY_BUFFER)
+        return bound_element_buffer;
+    return 0;
+}
 static void g_glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {
-    GLuint id = target == GL_ARRAY_BUFFER ? bound_array_buffer : bound_element_buffer;
+    GLuint id = bound_buffer_for(target);
+    if (!id || size <= 0)
+        return;
     int free_slot = -1;
     for (int i = 0; i < MAX_VBO; i++) {
         if (vbo_copy[i].id == id) {
@@ -101,39 +110,53 @@ static void g_glBufferData(GLenum target, GLsizeiptr size, const void *data, GLe
         if (free_slot < 0 && !vbo_copy[i].id)
             free_slot = i;
     }
-    if (gles_api == 1 && free_slot >= 0 && id) { // GLES2: sin GL_FIXED ni paleta, la copia solo gastaría RAM
-        vbo_copy[free_slot].id = id;
-        vbo_copy[free_slot].data = realloc(vbo_copy[free_slot].data, size);
-        vbo_copy[free_slot].size = size;
-        if (data)
-            memcpy(vbo_copy[free_slot].data, data, size);
+    if (gles_api == 1 && free_slot >= 0) { // GLES2: sin GL_FIXED ni paleta, la copia solo gastaría RAM
+        void *nb = realloc(vbo_copy[free_slot].data, (size_t)size);
+        if (nb) {
+            vbo_copy[free_slot].id = id;
+            vbo_copy[free_slot].data = nb;
+            vbo_copy[free_slot].size = (int)size;
+            if (data)
+                memcpy(nb, data, (size_t)size);
+        }
     }
     PROF(P_BUF, glBufferData(target, size, data, usage));
     prof_bytes += size;
 }
 static void g_glBufferSubData(GLenum target, GLintptr off, GLsizeiptr size, const void *data) {
-    GLuint id = target == GL_ARRAY_BUFFER ? bound_array_buffer : bound_element_buffer;
+    GLuint id = bound_buffer_for(target);
+    if (!id || off < 0 || size <= 0 || !data)
+        return;
     for (int i = 0; i < MAX_VBO; i++)
-        if (vbo_copy[i].id == id && off + size <= vbo_copy[i].size)
-            memcpy((uint8_t *)vbo_copy[i].data + off, data, size);
+        if (vbo_copy[i].id == id && vbo_copy[i].data && off + size <= vbo_copy[i].size)
+            memcpy((uint8_t *)vbo_copy[i].data + off, data, (size_t)size);
     PROF(P_BUF, glBufferSubData(target, off, size, data));
     prof_bytes += size;
 }
 static void g_glBindBuffer(GLenum target, GLuint id) {
     if (target == GL_ARRAY_BUFFER)
         bound_array_buffer = id;
-    else
+    else if (target == GL_ELEMENT_ARRAY_BUFFER)
         bound_element_buffer = id;
+    else
+        return;
     glBindBuffer(target, id);
 }
 static void g_glDeleteBuffers(GLsizei n, const GLuint *ids) {
-    for (int k = 0; k < n; k++)
+    if (n <= 0 || !ids)
+        return;
+    for (int k = 0; k < n; k++) {
+        if (ids[k] && ids[k] == bound_array_buffer)
+            bound_array_buffer = 0;
+        if (ids[k] && ids[k] == bound_element_buffer)
+            bound_element_buffer = 0;
         for (int i = 0; i < MAX_VBO; i++)
             if (vbo_copy[i].id == ids[k]) {
                 free(vbo_copy[i].data);
                 vbo_copy[i].data = NULL;
                 vbo_copy[i].id = 0;
             }
+    }
     glDeleteBuffers(n, ids);
 }
 
@@ -513,6 +536,8 @@ static int hud_draw(GLenum mode, GLsizei count, GLenum type, const void *idx) {
 }
 
 static void g_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    if (count <= 0)
+        return;
     trace_draw("DrawArrays", mode, count, first);
     draw_calls++;
     PROF(P_CONV, convert_fixed(first, first + count));
@@ -524,6 +549,8 @@ static void g_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
 }
 
 static void g_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void *idx) {
+    if (count <= 0 || (!idx && !bound_element_buffer))
+        return;
     trace_draw("DrawElements", mode, count, 0);
     draw_calls++;
     if (gles_api == 2 && hud_draw(mode, count, type, idx))
@@ -1136,7 +1163,7 @@ void gles_set_size(int w, int h) {
 }
 
 void gles_init(void) {
-    vglUseTripleBuffering(GL_TRUE);
+    vglUseTripleBuffering(GL_FALSE);
     options_load(); // MSAA se fija acá (vitaGL lo aplica a la pantalla y a todos los FBO)
     // La caché de vitaGL se indexa por el GLSL original: al cambiar los bindings de varyings (abajo) hay que cambiar
     // de carpeta o reusa los GXP viejos. Subir el sufijo cada vez que cambien los vglAddSemanticBinding*.
@@ -1177,6 +1204,8 @@ static int tex_logs;
 #endif
 static void g_glTexImage2D(GLenum t, GLint lv, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum fmt, GLenum ty,
                            const void *px) {
+    if (w <= 0 || h <= 0)
+        return;
     PROF(P_TEX, glTexImage2D(t, lv, ifmt, w, h, b, fmt, ty, px));
 #if PORT_GL_DIAG
     if (lv == 0 && tex_logs < 400) { // solo nivel 0: alcanza para ver las texturas del auto (cargan tarde)
@@ -1188,6 +1217,8 @@ static void g_glTexImage2D(GLenum t, GLint lv, GLint ifmt, GLsizei w, GLsizei h,
 }
 static void g_glCompressedTexImage2D(GLenum t, GLint lv, GLenum ifmt, GLsizei w, GLsizei h, GLint b, GLsizei sz,
                                      const void *px) {
+    if (w <= 0 || h <= 0)
+        return;
     PROF(P_TEX, glCompressedTexImage2D(t, lv, ifmt, w, h, b, sz, px));
 #if PORT_GL_DIAG
     if (lv == 0 && tex_logs < 400) { // solo nivel 0: alcanza para ver las texturas del auto (cargan tarde)
@@ -1368,11 +1399,12 @@ void gles_present(void) {
     enum { NCAPS = sizeof(caps) / sizeof(caps[0]) };
     GLboolean on[NCAPS], tca, va, ca, na;
     GLint tex, mode, active, vp[4];
-    for (int i = 0; i < NCAPS; i++)
+    for (int i = 0; i < NCAPS - 1; i++)
         on[i] = glIsEnabled(caps[i]);
     glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
     glActiveTexture(GL_TEXTURE0);
     glClientActiveTexture(GL_TEXTURE0);
+    on[NCAPS - 1] = glIsEnabled(GL_TEXTURE_2D);
     tca = glIsEnabled(GL_TEXTURE_COORD_ARRAY);
     va = glIsEnabled(GL_VERTEX_ARRAY);
     ca = glIsEnabled(GL_COLOR_ARRAY);

@@ -204,7 +204,9 @@ static inline __attribute__((always_inline)) void gpu_free_texture_data(texture 
 
 // Dealloc a texture
 static inline __attribute__((always_inline)) void gpu_free_texture(texture *tex) {
+	extern texture texture_slots[];
 	gpu_free_texture_data(tex);
+	tex->gxm_tex = texture_slots[0].gxm_tex;
 	tex->status = TEX_UNUSED;
 }
 
