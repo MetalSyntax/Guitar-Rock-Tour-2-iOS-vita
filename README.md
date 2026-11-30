@@ -37,6 +37,29 @@ The game itself runs on Gameloft's in-house C++ engine (GRT2 project, LZMA `.bar
 
 ---
 
+## 🎨 LiveArea
+
+<table>
+  <tr>
+    <th align="center">Icon (<code>icon0.png</code>)</th>
+    <th align="center">Startup (<code>startup.png</code>)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="extras/livearea/icon0.png" alt="Guitar Rock Tour 2 LiveArea Icon" width="128"></td>
+    <td align="center"><img src="extras/livearea/startup.png" alt="Guitar Rock Tour 2 LiveArea Startup" width="280"></td>
+  </tr>
+  <tr>
+    <th align="center">Background (<code>bg0.png</code>)</th>
+    <th align="center">Banner (<code>pic0.png</code>)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="extras/livearea/bg0.png" alt="Guitar Rock Tour 2 LiveArea Background" width="420"></td>
+    <td align="center"><img src="extras/livearea/pic0.png" alt="Guitar Rock Tour 2 LiveArea Banner" width="420"></td>
+  </tr>
+</table>
+
+---
+
 ## 🎮 Status & Playability
 
 **Status: Boots / WIP (v0.1)** — on physical PS Vita hardware (`logs/guitarrocktour2_004.log`), the Mach-O loader and Objective-C runtime boot the game through `UIApplicationMain` (`Framework` delegate), **Irrlicht Engine 1.4.2** initializes over **vitaGL**, UI sprites, bitmap fonts, track covers, and 3D menu assets load, frames render on screen, and the **Select + Start** options menu works. Full song gameplay, audio playback, saves, and `controls.txt` fret calibration are still pending console verification (see [Known Issues](#-known-issues)).
