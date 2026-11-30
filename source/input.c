@@ -19,12 +19,12 @@
 #include "options.h"
 #include "log.h"
 
-#define FINGERS 6
-#define BTN_FINGER0 2 // los botones usan dedos virtuales 2..9 (los reales, 0..1); uikit.c MAX_TOUCH = 11
+#define MAX_REAL_FINGERS 4
+#define BTN_FINGER0 MAX_REAL_FINGERS // botones usan dedos virtuales 4..11; uikit.c MAX_TOUCH = 14
 
 static struct {
     int id, down;
-} fingers[2];
+} fingers[MAX_REAL_FINGERS];
 // Cuadrantes del táctil trasero como botones (como Zenonia 2 / Inotia 4), en bits que SceCtrl no usa.
 #define REAR_TL 0x10000000u
 #define REAR_TR 0x20000000u
@@ -89,6 +89,21 @@ const char *input_bind_label(int i) {
 }
 const char *input_bind_button(int i) { return names[binds[i].name].name; }
 void input_bind_cycle(int i, int d) { binds[i].name = (binds[i].name + d + NNAMES) % NNAMES; }
+int input_get_bind(int i, float *x, float *y, const char **btn, const char **label, int *pressed) {
+    if (i < 0 || i >= nbinds)
+        return 0;
+    if (x)
+        *x = binds[i].x;
+    if (y)
+        *y = binds[i].y;
+    if (btn)
+        *btn = names[binds[i].name].name;
+    if (label)
+        *label = input_bind_label(i);
+    if (pressed)
+        *pressed = (prev_buttons & names[binds[i].name].mask) != 0;
+    return 1;
+}
 
 void input_save_controls(void) {
     if (!nbinds && pad_r <= 0)
@@ -152,8 +167,7 @@ void input_poll(void) {
     SceTouchData t;
     if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) < 1)
         t.reportNum = 0;
-    // dos dedos como máximo (los juegos de 2009 rara vez usan más)
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < MAX_REAL_FINGERS; k++) {
         int found = -1;
         for (int i = 0; i < (int)t.reportNum; i++)
             if (fingers[k].down && t.report[i].id == fingers[k].id)
@@ -163,16 +177,16 @@ void input_poll(void) {
             ui_touch_event(k, 3, -1, -1);
         }
     }
-    for (int i = 0; i < (int)t.reportNum && i < 2; i++) {
+    for (int i = 0; i < (int)t.reportNum && i < MAX_REAL_FINGERS; i++) {
         float vx, vy;
         if (!screen_to_view(t.report[i].x / 2, t.report[i].y / 2, &vx, &vy))
             continue;
         int k = -1;
-        for (int j = 0; j < 2; j++)
+        for (int j = 0; j < MAX_REAL_FINGERS; j++)
             if (fingers[j].down && fingers[j].id == t.report[i].id)
                 k = j;
         if (k < 0) {
-            for (int j = 0; j < 2 && k < 0; j++)
+            for (int j = 0; j < MAX_REAL_FINGERS && k < 0; j++)
                 if (!fingers[j].down)
                     k = j;
             if (k < 0)

@@ -13,3 +13,4 @@
 #define PORT_SCREEN_W 320
 #define PORT_SCREEN_H 480
 #define PORT_SCREEN_SCALE 1.0f
+#define PORT_GL_DIAG 0                 // 0 = sin capturas TGA ni trazas de frame (mejor rendimiento)

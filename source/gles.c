@@ -21,6 +21,7 @@
 
 #include "gles.h"
 #include "options.h"
+#include "input.h"
 #include "hle.h"
 #include "imports.h"
 #include "log.h"
@@ -242,10 +243,14 @@ static int skin(int lo, int hi);
 static void unskin(void);
 // ponytail: diagnóstico corrida 013 (INVALID_ENUM pendiente en cada draw): qué llamada lo genera. Quitar junto al trazado.
 static void chk(const char *fn, unsigned a, unsigned b) {
+#if PORT_GL_DIAG
     static int n;
     GLenum e = glGetError();
     if (e && n++ < 40)
         l_info("GLERR %s(0x%X, 0x%X) -> 0x%X", fn, a, b, e);
+#else
+    (void)fn; (void)a; (void)b;
+#endif
 }
 static void e_glTexParameteri(GLenum t, GLenum p, GLint v) { glTexParameteri(t, p, v); chk("glTexParameteri", p, v); }
 static void e_glPixelStorei(GLenum p, GLint v) { glPixelStorei(p, v); chk("glPixelStorei", p, v); }
@@ -1131,7 +1136,7 @@ void gles_set_size(int w, int h) {
 }
 
 void gles_init(void) {
-    vglUseTripleBuffering(GL_FALSE);
+    vglUseTripleBuffering(GL_TRUE);
     options_load(); // MSAA se fija acá (vitaGL lo aplica a la pantalla y a todos los FBO)
     // La caché de vitaGL se indexa por el GLSL original: al cambiar los bindings de varyings (abajo) hay que cambiar
     // de carpeta o reusa los GXP viejos. Subir el sufijo cada vez que cambien los vglAddSemanticBinding*.
@@ -1139,6 +1144,7 @@ void gles_init(void) {
     // bindings y mezclarlos con shaders nuevos desalinea varyings.
     vglSetShaderCachePath("ux0:data/shader_cache/PSVAUDIRS-sem2");
     vglInitExtended(0, SCR_W, SCR_H, GLES_POOL_MB * 1024 * 1024, options_msaa_mode());
+    vglWaitVblankStart(opt_vsync ? GL_TRUE : GL_FALSE);
     gles_set_size(fb_w, fb_h);
 }
 
@@ -1147,7 +1153,7 @@ void gles_init(void) {
 int port_rotation = PORT_ROTATION; // options.c la cambia (menú SELECT+START) y la guarda en options.txt
 extern int ui_status_portrait(void);
 // ponytail: retrato según la barra de estado; si otro juego la pone en retrato y dibuja girado, condicionar por juego.
-int gles_rotation(void) { return fb_w > fb_h || ui_status_portrait() ? 0 : port_rotation; }
+int gles_rotation(void) { return fb_w > fb_h ? 0 : port_rotation; }
 
 // Rectángulo destino en pantalla (para input.c: mismo mapeo inverso).
 void gles_dest_rect(int *x, int *y, int *w, int *h) {
@@ -1166,23 +1172,29 @@ void gles_dest_rect(int *x, int *y, int *w, int *h) {
 // ---------------------------------------------------------------- diagnóstico (pantalla blanca, corrida 010)
 // Primeras subidas de textura con su glGetError, y captura del FBO del juego a LOGS_PATH/frame_N.tga.
 // ponytail: quitar cuando la imagen se vea bien.
+#if PORT_GL_DIAG
 static int tex_logs;
+#endif
 static void g_glTexImage2D(GLenum t, GLint lv, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum fmt, GLenum ty,
                            const void *px) {
     PROF(P_TEX, glTexImage2D(t, lv, ifmt, w, h, b, fmt, ty, px));
+#if PORT_GL_DIAG
     if (lv == 0 && tex_logs < 400) { // solo nivel 0: alcanza para ver las texturas del auto (cargan tarde)
         tex_logs++;
         l_info("glTexImage2D lv%d %dx%d ifmt 0x%X fmt 0x%X type 0x%X px %p -> err 0x%X", lv, w, h, ifmt, fmt, ty, px,
                glGetError());
     }
+#endif
 }
 static void g_glCompressedTexImage2D(GLenum t, GLint lv, GLenum ifmt, GLsizei w, GLsizei h, GLint b, GLsizei sz,
                                      const void *px) {
     PROF(P_TEX, glCompressedTexImage2D(t, lv, ifmt, w, h, b, sz, px));
+#if PORT_GL_DIAG
     if (lv == 0 && tex_logs < 400) { // solo nivel 0: alcanza para ver las texturas del auto (cargan tarde)
         tex_logs++;
         l_info("glCompressedTexImage2D lv%d %dx%d ifmt 0x%X size %d -> err 0x%X", lv, w, h, ifmt, sz, glGetError());
     }
+#endif
 }
 static void dump_frame(int lit) {
     if (!PORT_GL_DIAG)
@@ -1285,6 +1297,54 @@ static void draw_screen(void) {
     glVertexPointer(2, GL_FLOAT, 0, xy);
     glTexCoordPointer(2, GL_FLOAT, 0, uv_rot[gles_rotation()]);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+// Guía visual en pantalla para los botones mapeados en controls.txt (toggleable en SELECT+START).
+static void draw_button_guide(void) {
+    if (!opt_btn_guide || !input_bind_count())
+        return;
+    int dx, dy, dw, dh;
+    gles_dest_rect(&dx, &dy, &dw, &dh);
+    int rot = gles_rotation();
+    float lw = rot ? (float)fb_h : (float)fb_w;
+    float lh = rot ? (float)fb_w : (float)fb_h;
+    glDisable(GL_TEXTURE_2D);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    static const float fret_rgb[4][3] = {
+        {0.15f, 0.90f, 0.25f}, // Green
+        {0.95f, 0.20f, 0.20f}, // Red
+        {0.95f, 0.85f, 0.15f}, // Yellow
+        {0.20f, 0.55f, 1.00f}, // Blue
+    };
+    static const float pause_rgb[3] = {0.80f, 0.80f, 0.80f};
+    static const float star_rgb[3] = {0.20f, 0.90f, 1.00f};
+    int n = input_bind_count();
+    for (int i = 0; i < n; i++) {
+        float bx, by;
+        const char *btn = NULL, *lbl = NULL;
+        int pressed = 0;
+        if (!input_get_bind(i, &bx, &by, &btn, &lbl, &pressed))
+            continue;
+        float nx = bx / lw, ny = by / lh;
+        float sx = dx + nx * dw;
+        float sy = dy + ny * dh;
+        float rx = 22.0f, ry = 16.0f;
+        const float *rgb = (i < 4) ? fret_rgb[i] : (by < 120.0f && bx > 270.0f) ? pause_rgb : star_rgb;
+        glColor4f(rgb[0], rgb[1], rgb[2], pressed ? 0.95f : 0.75f);
+        const float bq[] = {sx - rx - 2, sy - ry - 2, sx + rx + 2, sy - ry - 2, sx - rx - 2, sy + ry + 2, sx + rx + 2, sy + ry + 2};
+        glVertexPointer(2, GL_FLOAT, 0, bq);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glColor4f(rgb[0], rgb[1], rgb[2], pressed ? 0.70f : 0.25f);
+        const float q[] = {sx - rx, sy - ry, sx + rx, sy - ry, sx - rx, sy + ry, sx + rx, sy + ry};
+        glVertexPointer(2, GL_FLOAT, 0, q);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glDisable(GL_BLEND);
+    glColor4f(1, 1, 1, 1);
+    glEnable(GL_TEXTURE_2D);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 }
 
 void gles_present(void) {

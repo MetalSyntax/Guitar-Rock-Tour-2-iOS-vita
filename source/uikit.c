@@ -516,7 +516,7 @@ static const nmethod uievent_i[] = {
     NM("allTouches", ev_allTouches), NM("touchesForView:", ev_touchesForView), NM("touchesForWindow:", ev_touchesForView),
     NM("timestamp", ev_time), NM("type", ap_zero), {0}};
 
-#define MAX_TOUCH 11 // 2 reales + 8 botones (MAX_BIND) + dedo del STICK (input.c)
+#define MAX_TOUCH 14 // 4 reales + 8 botones (MAX_BIND) + dedo del STICK (input.c)
 static ui_touch *live[MAX_TOUCH]; // por id de dedo (input.c)
 static id touch_event;
 
@@ -545,10 +545,6 @@ void ui_touch_event(int finger, int phase, float x, float y) {
     if (finger < 0 || finger >= MAX_TOUCH)
         return;
     id view = phase == 0 ? hit_view(key_window, x, y) : live[finger] ? live[finger]->view : NULL;
-    static int nlog; // ponytail: diagnóstico corrida 015 (no pasa de la pantalla de sonido). Quitar al avanzar.
-    if (phase != 1 && nlog++ < 300)
-        l_info("toque dedo %d fase %d (%.0f, %.0f) -> %s", finger, phase, x, y,
-               view ? class_getName(object_getClass(view)) : "SIN VISTA");
     if (!view)
         return;
     double now = sceKernelGetProcessTimeWide() / 1e6;
@@ -1563,6 +1559,8 @@ void ui_runloop_tick(double max_wait) {
     double wait = tick_depth == 1 ? ns_run_timers() : 0; // timers no reentrantes
     if (wait > max_wait)
         wait = max_wait;
+    if (last_present_us && sceKernelGetProcessTimeWide() - last_present_us < 1000000ULL && wait > 0.002)
+        wait = 0.002;
     if (wait > 0.0005)
         sceKernelDelayThread((SceUInt)(wait * 1e6));
     tick_depth--;

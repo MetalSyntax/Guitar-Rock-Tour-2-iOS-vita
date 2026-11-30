@@ -8,4 +8,5 @@ int input_bind_count(void);
 const char *input_bind_label(int i);    // texto de la acción (4.ª columna de controls.txt) o el punto x,y
 const char *input_bind_button(int i);
 void input_bind_cycle(int i, int d);    // siguiente/anterior botón
+int input_get_bind(int i, float *x, float *y, const char **btn, const char **label, int *pressed);
 void input_save_controls(void);

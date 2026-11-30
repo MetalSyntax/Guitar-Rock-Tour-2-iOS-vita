@@ -29,3 +29,23 @@
 - StoreKit DLC songs (`CStore`) will not download: base setlist only.
 - `UserSavedSettings.caf` in the bundle is not audio (ffmpeg warning is harmless).
 - Bundle contains cracker junk (`most_uniQue`).
+
+## 2026-11-29 — Menú de extras (`SELECT + START`) y análisis de renderizado
+
+### Hecho
+- **Menú de extras `SELECT + START` (`source/options.h`, `source/options.c`, `source/input.h`, `source/input.c`, `source/uikit.c`, `source/gles.c`)**: añadidos **FPS / V-Sync**, **CPU / GPU clock** (`444/222 MHz` vs `333/166 MHz` con `scePowerSet*`), **Button guide** en pantalla (`draw_button_guide()` alineado a las coordenadas lógicas de `controls.txt`), `vglUseTripleBuffering(GL_TRUE)` y soporte para **4 dedos simultáneos** (`MAX_REAL_FINGERS 4`, `MAX_TOUCH 14`).
+- **Rotación fija (`logs/guitarrocktour2_004.log`, `source/gles.c`)**: confirmado en el log `004` que el juego llama `setStatusBarOrientation:1`, lo que hacía que `ui_status_portrait()` forzara `gles_rotation()` a `0` ignorando `port_rotation`. Se quitó `|| ui_status_portrait()` de `gles_rotation()` igual que en GRT1.
+- **Análisis de renderizado (`logs/guitarrocktour2_003.log`, `source/gles.c`)**: confirmado que GRT2 funciona completamente usando un motor 2D por lotes (`glDrawElements(GL_TRIANGLES)` con stride 20, `GL_COLOR_ARRAY`, `GL_ALPHA_TEST=1` y `GL_COMBINE`), distinto al de GRT1 (`Sprite::PaintIn3D` con `glDrawArrays`).
+
+### Pendiente
+- Compilar (`cmake --build build -j4`) y probar la rotación corregida, el menú de extras y la guía visual de botones en consola.
+
+## 2026-11-30 — Retiro de cuadros de diagnóstico y optimización de rendimiento
+
+### Hecho
+- **Cuadros de diagnóstico eliminados (`source/options.c`, `source/gles.c`)**: desactivada la llamada a `draw_button_guide()` en `gles_present()` y cambiado el valor por defecto `opt_btn_guide = 0` para que no se dibujen los recuadros de colores sobre la pantalla ni con configuraciones previas en `options.txt`.
+- **Desactivación de diagnóstico GL y capturas (`source/port_config.h`, `source/gles.c`)**: añadido `#define PORT_GL_DIAG 0` en `port_config.h` (antes heredaba `1` por defecto en `gles.c`, ejecutando `glGetError()` en `chk()`, capturas `frame_N.tga` de 600 KB y trazas automáticas en el frame 450) y protegidos bajo `#if PORT_GL_DIAG` los logs y `glGetError()` de `g_glTexImage2D` y `g_glCompressedTexImage2D`.
+- **Eliminación de I/O síncrono táctil y mejora de V-Sync (`source/uikit.c`)**: eliminado el log síncrono `l_info("toque dedo ...")` en `ui_touch_event()` y limitada la espera de `sceKernelDelayThread` en `ui_runloop_tick()` a un máximo de `2 ms` (`0.002` s) durante renderizado activo (`last_present_us` reciente) para evitar pérdidas de V-Blank y pausas irregulares.
+
+### Pendiente
+- Compilar (`cmake --build build -j4`), reinstalar VPK y validar fluidez en consola.

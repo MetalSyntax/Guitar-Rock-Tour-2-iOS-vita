@@ -6,9 +6,13 @@
 //     rotation=1        (0 sin girar, 1 landscape-right, 2 landscape-left)
 //     stretch=0         (1 = pantalla completa)
 //     hud=1             (1 = controles táctiles del juego ocultos en carrera; siguen funcionando)
+//     vsync=1           (1 = V-Sync activo, 0 = sin límite de FPS)
+//     clock=0           (0 = 444/222 MHz MAX, 1 = 333/166 MHz)
+//     guide=1           (1 = guía visual de botones en pantalla, 0 = oculta)
 //     steer=0           (0 inclinación + tocar lados, 1 solo inclinación, 2 solo tocar lados: stick/cruceta)
 //     device=iPhone2,1  (hw.machine que ve el juego: elige calidad de texturas/efectos; al reiniciar)
 #include <psp2/ctrl.h>
+#include <psp2/power.h>
 #include <stdio.h>
 #include <string.h>
 #include <vitaGL.h>
@@ -30,6 +34,7 @@ extern const unsigned char font8x8[];
 extern int port_rotation;
 
 int opt_filter = FILTER_SHARP, opt_msaa = 0, opt_msaa_active = 0, opt_stretch = PORT_STRETCH, opt_hud_hidden = 1;
+int opt_vsync = 1, opt_clock = 0, opt_btn_guide = 0;
 int opt_steer = STEER_BOTH;
 static const char *devices[][2] = {{"iPhone1,1", "IPHONE 2G"}, {"iPhone1,2", "IPHONE 3G"}, {"iPod2,1", "IPOD TOUCH 2G"},
                                    {"iPhone2,1", "IPHONE 3GS"}, {"iPod3,1", "IPOD TOUCH 3G"}};
@@ -38,12 +43,25 @@ static const char *devices[][2] = {{"iPhone1,1", "IPHONE 2G"}, {"iPhone1,2", "IP
 #define NDEV (int)(sizeof(devices) / sizeof(devices[0]))
 static int opt_device = -1, opt_device_active = -1; // -1 = PORT_DEVICE_MACHINE
 const char *options_machine(void) { return opt_device_active < 0 ? PORT_DEVICE_MACHINE : devices[opt_device_active][0]; }
-static const char *steer_labels[] = {"TILT + TOUCH SIDES", "TILT ONLY", "TOUCH SIDES ONLY"};
 static volatile int open_req, active;
 
 static const char *filter_names[] = {"bilinear", "sharp", "pixel"};
 static const char *filter_labels[] = {"BILINEAR (SMOOTH)", "SHARP BILINEAR", "PIXEL (NEAREST)"};
 static const char *rot_labels[] = {"NONE", "LANDSCAPE RIGHT", "LANDSCAPE LEFT"};
+
+void options_apply_clock(void) {
+    if (opt_clock == 0) {
+        scePowerSetArmClockFrequency(444);
+        scePowerSetBusClockFrequency(222);
+        scePowerSetGpuClockFrequency(222);
+        scePowerSetGpuXbarClockFrequency(166);
+    } else {
+        scePowerSetArmClockFrequency(333);
+        scePowerSetBusClockFrequency(166);
+        scePowerSetGpuClockFrequency(166);
+        scePowerSetGpuXbarClockFrequency(111);
+    }
+}
 
 void options_load(void) {
     FILE *f = fopen(OPTIONS_PATH, "r");
@@ -63,6 +81,12 @@ void options_load(void) {
                 opt_stretch = !!v;
             else if (sscanf(line, "hud=%d", &v) == 1)
                 opt_hud_hidden = !!v;
+            else if (sscanf(line, "vsync=%d", &v) == 1)
+                opt_vsync = !!v;
+            else if (sscanf(line, "clock=%d", &v) == 1)
+                opt_clock = !!v;
+            else if (sscanf(line, "guide=%d", &v) == 1)
+                opt_btn_guide = !!v;
             else if (sscanf(line, "steer=%d", &v) == 1 && v >= 0 && v <= 2)
                 opt_steer = v;
             else if (sscanf(line, "device=%15s", s) == 1)
@@ -80,16 +104,19 @@ void options_load(void) {
             if (!strcmp(PORT_DEVICE_MACHINE, devices[i][0]))
                 opt_device = i;
     opt_device_active = opt_device;
-    l_info("options.txt: filtro %s, MSAA %dx, rotación %d, pantalla completa %d, dirección %d, equipo %s",
-           filter_names[opt_filter], opt_msaa, port_rotation, opt_stretch, opt_steer, options_machine());
+    options_apply_clock();
+    l_info("options.txt: filtro %s, MSAA %dx, rotación %d, pantalla completa %d, vsync %d, clock %s, guía %d, equipo %s",
+           filter_names[opt_filter], opt_msaa, port_rotation, opt_stretch, opt_vsync,
+           opt_clock ? "333/166" : "444/222", opt_btn_guide, options_machine());
 }
 
 static void options_save(void) {
     FILE *f = fopen(OPTIONS_PATH, "w");
     if (!f)
         return;
-    fprintf(f, "filter=%s\nmsaa=%d\nrotation=%d\nstretch=%d\nhud=%d\nsteer=%d\n", filter_names[opt_filter], opt_msaa,
-            port_rotation, opt_stretch, opt_hud_hidden, opt_steer);
+    fprintf(f, "filter=%s\nmsaa=%d\nrotation=%d\nstretch=%d\nhud=%d\nvsync=%d\nclock=%d\nguide=%d\nsteer=%d\n",
+            filter_names[opt_filter], opt_msaa, port_rotation, opt_stretch, opt_hud_hidden, opt_vsync, opt_clock,
+            opt_btn_guide, opt_steer);
     if (opt_device >= 0)
         fprintf(f, "device=%s\n", devices[opt_device][0]);
     fclose(f);
@@ -105,10 +132,10 @@ int options_active(void) { return active; }
 
 // ---------------------------------------------------------------- panel
 
-enum { ROW_SIZE, ROW_FILTER, ROW_MSAA, ROW_ROT, ROW_HUD, ROW_STEER, ROW_DEVICE, ROWS_VIDEO };
+enum { ROW_SIZE, ROW_FILTER, ROW_MSAA, ROW_ROT, ROW_VSYNC, ROW_CLOCK, ROW_GUIDE, ROW_DEVICE, ROWS_VIDEO };
 #define ROWS (ROWS_VIDEO + input_bind_count()) // + una fila por acción de controls.txt
 #define PW 480
-#define PH 272 // x2 = 544: pantalla completa con 8 acciones
+#define PH 272 // x2 = 544: pantalla completa con todas las opciones + 8 acciones
 static uint32_t px[PW * PH]; // ABGR (GL_RGBA/UNSIGNED_BYTE en little endian)
 static GLuint tex;
 static int cursor;
@@ -134,17 +161,21 @@ static void text(int x, int y, uint32_t c, const char *s) {
 }
 
 static void render(void) {
-    static const char *labels[ROWS_VIDEO] = {"Screen size", "Screen filter", "Anti-aliasing (MSAA)", "Rotation",
-                                              "On-screen buttons", "Steering (stick/d-pad)", "iPhone profile"};
+    static const char *labels[ROWS_VIDEO] = {
+        "Screen size", "Screen filter", "Anti-aliasing (MSAA)", "Rotation",
+        "FPS / V-Sync", "CPU / GPU clock", "Button guide", "iPhone profile"
+    };
     char val[48];
     fill(0, PH, C_BG);
-    text(16, 8, C_HEAD, "VIDEO OPTIONS");
+    text(16, 6, C_HEAD, "VIDEO & PERFORMANCE OPTIONS");
     if (input_bind_count())
-        text(16, 28 + ROWS_VIDEO * 14 + 4, C_HEAD, "CONTROLS (button -> on-screen action)");
+        text(16, 20 + ROWS_VIDEO * 13 + 3, C_HEAD, "CONTROLS (button -> on-screen action)");
     for (int r = 0; r < ROWS; r++) {
-        int y = 28 + r * 14 + (r >= ROWS_VIDEO ? 20 : 0); // 14: caben 7 opciones + 8 acciones
+        int y = 20 + r * 13 + (r >= ROWS_VIDEO ? 16 : 0);
+        if (y + 10 >= PH - 26)
+            continue;
         if (r == cursor)
-            fill(y - 3, 14, C_SEL);
+            fill(y - 2, 12, C_SEL);
         text(16, y, C_TEXT, r < ROWS_VIDEO ? labels[r] : input_bind_label(r - ROWS_VIDEO));
         if (r >= ROWS_VIDEO)
             strcpy(val, input_bind_button(r - ROWS_VIDEO));
@@ -155,19 +186,21 @@ static void render(void) {
         else if (r == ROW_MSAA)
             snprintf(val, sizeof(val), "%s%s", opt_msaa == 4 ? "4X" : opt_msaa == 2 ? "2X" : "OFF",
                      opt_msaa != opt_msaa_active ? " (RESTART)" : "");
-        else if (r == ROW_HUD)
-            strcpy(val, opt_hud_hidden ? "HIDDEN (STILL WORK)" : "SHOWN");
-        else if (r == ROW_STEER)
-            strcpy(val, steer_labels[opt_steer]);
-        else if (r == ROW_DEVICE)
+        else if (r == ROW_ROT)
+            strcpy(val, rot_labels[port_rotation]);
+        else if (r == ROW_VSYNC)
+            strcpy(val, opt_vsync ? "VSYNC (LOCKED)" : "UNCAPPED (FAST)");
+        else if (r == ROW_CLOCK)
+            strcpy(val, opt_clock ? "333/166 MHz (BALANCED)" : "444/222 MHz (MAX)");
+        else if (r == ROW_GUIDE)
+            strcpy(val, opt_btn_guide ? "SHOWN (VITA OVERLAY)" : "HIDDEN");
+        else
             snprintf(val, sizeof(val), "%s%s", opt_device < 0 ? PORT_DEVICE_MACHINE : devices[opt_device][1],
                      opt_device != opt_device_active ? " (RESTART)" : "");
-        else
-            strcpy(val, rot_labels[port_rotation]);
         text(208, y, C_TEXT, val);
     }
-    text(16, PH - 28, C_DIM, "LEFT/RIGHT or X change   O save & close");
-    text(16, PH - 16, C_DIM, opt_msaa != opt_msaa_active || opt_device != opt_device_active
+    text(16, PH - 24, C_DIM, "LEFT/RIGHT or X change   O/START save & close");
+    text(16, PH - 12, C_DIM, opt_msaa != opt_msaa_active || opt_device != opt_device_active
                                  ? "MSAA/profile apply after restarting the game"
                                  : "Older iPhone profile = lighter graphics, more FPS");
 }
@@ -184,10 +217,14 @@ static void change(int row, int d) {
         static const int v[] = {0, 2, 4};
         int i = opt_msaa / 2; // 0,2,4 -> 0,1,2
         opt_msaa = v[(i + d + 3) % 3];
-    } else if (row == ROW_HUD)
-        opt_hud_hidden = !opt_hud_hidden;
-    else if (row == ROW_STEER)
-        opt_steer = (opt_steer + d + 3) % 3;
+    } else if (row == ROW_VSYNC) {
+        opt_vsync = !opt_vsync;
+        vglWaitVblankStart(opt_vsync ? GL_TRUE : GL_FALSE);
+    } else if (row == ROW_CLOCK) {
+        opt_clock = !opt_clock;
+        options_apply_clock();
+    } else if (row == ROW_GUIDE)
+        opt_btn_guide = !opt_btn_guide;
     else if (row == ROW_DEVICE && opt_device >= 0)
         opt_device = (opt_device + d + NDEV) % NDEV;
     else
